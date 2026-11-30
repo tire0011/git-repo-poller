@@ -81,6 +81,46 @@ class InstallTests(GitTestCase):
         self.assertIn("help", run("--help").stdout)
         self.assertNotIn("sync-results", run("--help").stdout)
 
+    def test_names_list_and_start_all(self):
+        # Two installations addressed by short names instead of --install-root paths.
+        appdata = self.tmp / "appdata"
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT), LOCALAPPDATA=str(appdata))
+
+        def run(*args):
+            return subprocess.run([sys.executable, "-m", "git_repo_poller", *args], cwd=str(REPO_ROOT), env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+        self.assertIn("No installations yet", run("list").stdout)
+        b_repo, _ = self.make_remote("beta", {"run.py": RUN_PY})
+        b_cfg = self.write_config(self.tmp / "src b", [{
+            "id": "beta", "repo": b_repo, "branch": "main", "entrypoint": "run.py"}],
+            intervalSeconds=5, autoUpdate=True, engineRemote=self.engine_repo, engineBranch="main")
+        for name, cfg in (("alpha", self.source_cfg), ("beta", b_cfg)):
+            r = run("setup", "--name", name, "--non-interactive", "--config", str(cfg))
+            self.assertEqual(r.returncode, 0, r.stdout)
+        root_a, root_b = appdata / "GitRepoPoller-alpha", appdata / "GitRepoPoller-beta"
+        self.assertTrue((root_a / "config.json").exists() and (root_b / "config.json").exists())
+        self.assertIn(b_repo, run("status", "--name", "beta").stdout)
+        out = run("list").stdout
+        self.assertIn(f"alpha: {self.exp_repo} [main] -> run.py", out)
+        self.assertIn(f"beta: {b_repo} [main] -> run.py", out)
+        self.assertNotEqual(run("status", "--name", "bad/name").returncode, 0)
+        self.assertNotEqual(run("start", "--all", "--name", "alpha").returncode, 0)
+
+        posix = os.name != "nt"
+        proc = subprocess.Popen([sys.executable, "-m", "git_repo_poller", "start", "--all"], cwd=str(REPO_ROOT),
+                                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=posix,
+                                creationflags=0 if posix else subprocess.CREATE_NEW_PROCESS_GROUP)
+        try:
+            self.wait_for(lambda: self.run_count(root_a, "exp") == 1 and self.run_count(root_b, "beta") == 1)
+        finally:
+            if posix:
+                os.killpg(proc.pid, 9)
+            else:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL)
+            proc.wait()
+
     def test_installed_bootstrap_is_initial_fallback_for_incompatible_engine(self):
         # A setup wizard from a newer branch can write a config that the
         # released engine does not understand yet (here: service mode).
