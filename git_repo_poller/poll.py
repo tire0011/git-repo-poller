@@ -276,7 +276,10 @@ class _Job:
         if not self.handle:
             raise OSError(ctypes.get_last_error(), "CreateJobObject failed")
         info = Extended()
-        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK: children
+        # that explicitly ask (CREATE_BREAKAWAY_FROM_JOB) may leave the job, e.g.
+        # detached background jobs of the service; all others die with the tree.
+        info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
         if not self._k32.SetInformationJobObject(self.handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
             error = ctypes.get_last_error()
             self.close()

@@ -19,6 +19,14 @@ while True:
 """
 
 
+# Service that starts one child which explicitly leaves the job object.
+BREAKAWAY_PY = SERVICE_PY.replace("while True:", """import subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"],
+                         creationflags=0x01000000 | 0x00000008)  # BREAKAWAY_FROM_JOB | DETACHED_PROCESS
+(run_dir / "child.txt").write_text(str(child.pid))
+while True:""")
+
+
 def alive(pid: int) -> bool:
     if os.name == "nt":
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], stdout=subprocess.PIPE,
@@ -154,6 +162,22 @@ class ServiceTests(GitTestCase):
         self.supervisor.kill()
         self.supervisor.wait()
         self.wait_for(lambda: not alive(pid), timeout=15)
+
+    @unittest.skipUnless(os.name == "nt", "job objects are Windows-only")
+    def test_breakaway_child_survives_supervisor_kill(self):
+        repo, _ = self.make_remote("agent", {"run.py": BREAKAWAY_PY})
+        self.start(repo)
+        self.wait_for(lambda: len(self.pids()) == 1)
+        pid = self.pids()[0]
+        children = lambda: sorted((self.root / "runs" / "agent").glob("*/child.txt"))
+        self.wait_for(lambda: bool(children()))
+        child = int(children()[0].read_text())
+        self.addCleanup(lambda: subprocess.run(["taskkill", "/F", "/PID", str(child)],
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        self.supervisor.kill()
+        self.supervisor.wait()
+        self.wait_for(lambda: not alive(pid), timeout=15)
+        self.assertTrue(alive(child), "child started with CREATE_BREAKAWAY_FROM_JOB must survive")
 
     def test_service_mode_rejects_verify_entry(self):
         repo, _ = self.make_remote("agent", {"run.py": SERVICE_PY})
