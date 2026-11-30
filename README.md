@@ -21,7 +21,7 @@ cd git-repo-poller
 python -m git_repo_poller --version   # or .\poller.ps1
 ```
 
-The `git-repo-poller` command (and `python -m git_repo_poller`) accepts exactly the same commands as `poller.ps1`: `start` (default), `setup`, `status`, plus the plumbing commands `check`, `poll`, `launch`, `watch` and `sync-results`. Unattended setup uses the existing configuration format:
+The `git-repo-poller` command (and `python -m git_repo_poller`) accepts exactly the same commands as `poller.ps1`: `start` (default), `setup`, `status`, `list`, plus the plumbing commands `check`, `poll`, `launch`, `watch` and `sync-results`. Unattended setup uses the existing configuration format:
 
 ```powershell
 git-repo-poller setup --install-root "$env:LOCALAPPDATA\GitRepoPoller" --non-interactive --config .\examples\config.example.json
@@ -55,14 +55,27 @@ That's all you need. The other commands are:
 .\git-repo-poller\poller.ps1 status      # what is running, last result, log file
 .\git-repo-poller\poller.ps1 setup       # change the settings (asks the questions again)
 .\git-repo-poller\poller.ps1 setup --pause | --resume | --uninstall
+.\git-repo-poller\poller.ps1 list        # all installations with repository, program and state
 ```
+
+### Watching several repositories
+
+Give each repository a short name. Each name is its own installation (`$env:LOCALAPPDATA\GitRepoPoller-<name>`), with its own settings, clone and logs:
+
+```powershell
+.\git-repo-poller\poller.ps1 setup --name hub      # asks the questions for this repository
+.\git-repo-poller\poller.ps1 setup --name bench
+.\git-repo-poller\poller.ps1 start --all           # watches all of them in one terminal; Ctrl+C stops all
+```
+
+`--name` works with `start`, `setup` and `status`. `start --all` skips paused installations and prefixes each output line with the name. One installation still never runs more than one program.
 
 Notes:
 - Settings, clone and logs live in `$env:LOCALAPPDATA\GitRepoPoller`. Finer settings such as `ignorePaths`, `timeoutSeconds` or `every_tick` are in `config.json` there (see below).
 - It runs while the terminal is open. It does **not** install a Windows service or scheduled task, and does not start again after a reboot.
 - Settings cannot be changed while the program is running; stop it first with Ctrl+C.
 - If you switch to another repository, the old clone and logs stay on disk. A different repository with the same name gets a new ID (e.g. `name-2`).
-- To watch a **second** repository, use a separate installation: `poller.ps1 start --install-root "$env:LOCALAPPDATA\GitRepoPoller-2"` (and the same `--install-root` for `setup`/`status`). One installation never runs more than one program.
+- To watch a **second** repository, see [Watching several repositories](#watching-several-repositories). `--install-root <folder>` still works for installations in other places.
 
 ## Configuration
 
